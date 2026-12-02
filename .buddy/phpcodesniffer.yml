@@ -19,23 +19,18 @@
       type: "BUILD"
       working_directory: "/buddy/xendit-magento-payment-module"
       docker_image_name: "library/php"
-      docker_image_tag: "7.4"
+      docker_image_tag: "8.3-cli"
       execute_commands:
         - "# Fix violations of coding standards in PHP, JS and CSS files"
         - "# Available coding standards: MySource, PEAR, PHPCS, PSR1, PSR2, Squiz and Zend"
         - "# More options https://github.com/squizlabs/PHP_CodeSniffer/wiki/Usage"
-        - "phpcbf --standard=PSR2 --ignore=*/vendor/* --extensions=php ."
+        - "phpcbf -n --standard=PSR2 --ignore=*/vendor/* --extensions=php ."
         - "# Detect without auto correction"
         - "phpcs -n --standard=PSR2 --ignore=*/vendor/* --extensions=php . "
       setup_commands:
-        - "apt-get update && apt-get install -y git zip"
-        - "curl -L https://phar.phpunit.de/phpunit.phar -o /usr/local/bin/phpunit"
-        - "curl -L https://squizlabs.github.io/PHP_CodeSniffer/phpcs.phar -o /usr/local/bin/phpcs"
-        - "curl -L https://squizlabs.github.io/PHP_CodeSniffer/phpcbf.phar -o /usr/local/bin/phpcbf"
-        - "chmod +x /usr/local/bin/phpunit"
-        - "chmod +x /usr/local/bin/phpcs"
-        - "chmod +x /usr/local/bin/phpcbf"
-        - "curl -sS https://getcomposer.org/installer | php -- --install-dir=/usr/local/bin --filename=composer"
+        - "curl -sSL https://phars.phpcodesniffer.com/phpcs.phar -o /usr/local/bin/phpcs"
+        - "curl -sSL https://phars.phpcodesniffer.com/phpcbf.phar -o /usr/local/bin/phpcbf"
+        - "chmod +x /usr/local/bin/phpcs /usr/local/bin/phpcbf"
       volume_mappings:
         - "/:/buddy/xendit-magento-payment-module"
       cache_base_image: true

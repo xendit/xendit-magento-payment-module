@@ -1,5 +1,17 @@
 # CHANGELOG
 
+## 14.2.0 (2026-11-28)
+
+- Integration notification signatures are now verified against the public keys publihsed by xendit through https://tpi-assets.xendit.co/keys/jwk.json instead of keys bundled in the module, so key rotation no longer requires a module release
+- Add `Helper/JwksProvider.php`: fetches the JWKS, converts the EC P-384 JWKs to PEM, caches them for 12 hours (plus a 30-day last-known-good copy), and on a verification failure forces at most one refresh every 5 minutes
+- Delete `Helper/IntegrationNotificationKeys.php` (hard-coded staging/production PEM keys)
+- `Controller/Checkout/IntegrationNotification.php`: verification no longer depends on `payment/xendit/xendit_app_env`, and it fails closed (HTTP 401) when no public keys can be loaded
+
+**Migration notes:**
+
+- Run `bin/magento setup:upgrade` and `bin/magento setup:di:compile` after updating (the controller constructor changed)
+- The server must allow outbound HTTPS requests to `tpi-assets.xendit.co`, otherwise payment notifications are rejected with 401 (Xendit retries them)
+
 ## 14.1.0 (2026-08-19)
 
 **BREAKING CHANGE:** Legacy Invoice flow removed. Payment Session is now the only checkout flow.

@@ -15,9 +15,8 @@ use Magento\Sales\Api\Data\TransactionInterface;
 use Magento\Sales\Model\Order;
 use Magento\Sales\Model\OrderRepository;
 use Magento\Sales\Model\Service\InvoiceService;
-use Magento\Framework\App\Config\ScopeConfigInterface;
 use Xendit\M2Invoice\Helper\Checkout;
-use Xendit\M2Invoice\Helper\IntegrationNotificationKeys;
+use Xendit\M2Invoice\Helper\JwksProvider;
 use Xendit\M2Invoice\Helper\SignatureVerifier;
 use Xendit\M2Invoice\Logger\Logger as XenditLogger;
 
@@ -70,9 +69,9 @@ class IntegrationNotification extends Action implements CsrfAwareActionInterface
     private $signatureVerifier;
 
     /**
-     * @var ScopeConfigInterface
+     * @var JwksProvider
      */
-    private $scopeConfig;
+    private $jwksProvider;
 
     /**
      * @param Context $context
@@ -83,7 +82,7 @@ class IntegrationNotification extends Action implements CsrfAwareActionInterface
      * @param Checkout $checkoutHelper
      * @param XenditLogger $logger
      * @param SignatureVerifier $signatureVerifier
-     * @param ScopeConfigInterface $scopeConfig
+     * @param JwksProvider $jwksProvider
      */
     public function __construct(
         Context $context,
@@ -94,7 +93,7 @@ class IntegrationNotification extends Action implements CsrfAwareActionInterface
         Checkout $checkoutHelper,
         XenditLogger $logger,
         SignatureVerifier $signatureVerifier,
-        ScopeConfigInterface $scopeConfig
+        JwksProvider $jwksProvider
     ) {
         parent::__construct($context);
         $this->jsonResultFactory = $jsonResultFactory;
@@ -104,7 +103,7 @@ class IntegrationNotification extends Action implements CsrfAwareActionInterface
         $this->checkoutHelper = $checkoutHelper;
         $this->logger = $logger;
         $this->signatureVerifier = $signatureVerifier;
-        $this->scopeConfig = $scopeConfig;
+        $this->jwksProvider = $jwksProvider;
     }
 
     /**
@@ -235,6 +234,8 @@ class IntegrationNotification extends Action implements CsrfAwareActionInterface
      * {_id}.{status}.{session_id}.{session_status}.{token_id}.{token_status}.{pr_id}.{pr_status}.{refund_id}.{refund_status}
      * ?magento_checkout_idempotency_key={key}&magento_checkout_type={type}
      *
+     * Public keys are loaded from Xendit's JWKS endpoint (see JwksProvider); fails closed when none are available.
+     *
      * @param array $payload
      * @return bool
      */
@@ -263,14 +264,29 @@ class IntegrationNotification extends Action implements CsrfAwareActionInterface
             . '&magento_checkout_type=' . ($payload['magento_checkout_type'] ?? '');
 
         $signature = $payload['signature'] ?? '';
-        $appEnv = $this->scopeConfig->getValue(
-            'payment/xendit/xendit_app_env',
-            \Magento\Store\Model\ScopeInterface::SCOPE_STORE
-        ) ?: 'production';
+        if (!is_string($signature) || $signature === '' || base64_decode($signature, true) === false) {
+            return false;
+        }
 
-        $publicKeys = IntegrationNotificationKeys::getPublicKeys($appEnv);
+        $publicKeys = $this->jwksProvider->getPublicKeys();
+        if ($this->signatureVerifier->verifyWithMultipleKeys($message, $signature, $publicKeys)) {
+            return true;
+        }
 
-        return $this->signatureVerifier->verifyWithMultipleKeys($message, $signature, $publicKeys);
+        // Keys may have been rotated since they were cached: refresh once and retry.
+        $refreshedKeys = $this->jwksProvider->getPublicKeys(true);
+        if ($refreshedKeys !== $publicKeys
+            && $this->signatureVerifier->verifyWithMultipleKeys($message, $signature, $refreshedKeys)
+        ) {
+            $this->logger->info('[IntegrationNotification] Signature verified after JWKS refresh', ['_id' => $payload['_id'] ?? '']);
+            return true;
+        }
+
+        if (empty($publicKeys) && empty($refreshedKeys)) {
+            $this->logger->error('[IntegrationNotification] No JWKS public keys available for signature verification');
+        }
+
+        return false;
     }
 
     /**
